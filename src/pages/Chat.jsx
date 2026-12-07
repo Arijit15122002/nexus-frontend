@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpRight, LogOut, MessageSquare, PanelLeft, Plus, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, ChevronDown, History, LogOut, MessageSquare, Plus, Search, Square, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -24,6 +24,7 @@ export default function Chat() {
   const location = useLocation();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState(initialPage);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [thread, setThread] = useState({ ...initialPage, more: false, id: null });
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState(() => location.state?.prompt || "");
@@ -40,6 +41,10 @@ export default function Chat() {
   const historyHeading = useRef(null);
   const sendLock = Boolean(status);
   const lastMessage = thread.items.at(-1);
+  const query = historyQuery.trim().toLocaleLowerCase();
+  const visibleHistory = history.items.filter((conversation) =>
+    (conversation.title || "Untitled conversation").toLocaleLowerCase().includes(query),
+  );
 
   useEffect(() => {
     if (location.state?.prompt) navigate("/chat", { replace: true });
@@ -126,6 +131,7 @@ export default function Chat() {
 
   function openHistory(event) {
     historyTrigger.current = event.currentTarget;
+    setHistoryQuery("");
     setHistoryOpen(true);
     if (!historyRequest.current && history.next === 0) void loadHistory();
   }
@@ -271,28 +277,24 @@ export default function Chat() {
     }}>
       <header className="workspace-header">
         <div className="workspace-heading">
-          <button className="icon-button mobile-history" aria-label="Conversation history"
-            aria-expanded={historyOpen} aria-controls="conversation-history"
-            onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><PanelLeft size={19} /></button>
           <span className="orka-brand"><Brand /> ORKA</span>
-          {title && <span className="thread-title">{title}</span>}
+          <nav className="workspace-actions" aria-label="Workspace actions">
+            <button className="button primary nav-new-chat" aria-label="New chat" title="New chat"
+              disabled={sendLock} onClick={() => selectThread(null)}><Plus size={17} /><span>New chat</span></button>
+            <button className="button nav-history" aria-label="Conversation history" title="Conversation history"
+              aria-expanded={historyOpen} aria-controls="conversation-history"
+              onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}>
+              <History size={17} /><span>History</span><ChevronDown size={13} className="nav-chevron" />
+            </button>
+          </nav>
+          {title && <span className="thread-title" title={title}>{title}</span>}
         </div>
         <div className="workspace-account">
           {username && <span title={email || undefined}>{username}</span>}
-          <button className="icon-button primary mobile-new-chat" aria-label="New chat" title="New chat"
-            disabled={sendLock} onClick={() => selectThread(null)}><Plus size={21} /></button>
           <ThemeToggleButton />
           <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => endSession()}><LogOut size={18} /></button>
         </div>
       </header>
-
-      <aside className="workspace-rail" aria-label="Workspace actions">
-        <button className="icon-button primary" aria-label="New chat" title="New chat"
-          disabled={sendLock} onClick={() => selectThread(null)}><Plus size={21} /></button>
-        <button className="icon-button rail-history" aria-label="Conversation history" title="Conversation history"
-          aria-expanded={historyOpen} aria-controls="conversation-history"
-          onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><MessageSquare size={19} /></button>
-      </aside>
 
       <div className="history-layer" data-open={historyOpen} inert={!historyOpen}>
         <div className="history-backdrop" aria-hidden="true" onClick={closeHistory} />
@@ -301,14 +303,25 @@ export default function Chat() {
             <h2 id="history-heading" ref={historyHeading} tabIndex={-1}>Conversations</h2>
             <button className="icon-button" aria-label="Close conversation history" onClick={closeHistory}><X size={18} /></button>
           </div>
+          <label className="history-search">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" aria-label="Filter loaded conversations" placeholder="Filter conversations"
+              value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} />
+          </label>
           <div className="history-items custom-scrollbar">
-            {history.items.map((conversation) => (
+            {visibleHistory.map((conversation) => (
               <button key={conversation.id} className="history-item" title={conversation.title}
                 aria-current={thread.id === conversation.id ? "true" : undefined} disabled={sendLock}
-                onClick={() => selectThread(conversation)}>{conversation.title || "Untitled conversation"}</button>
+                onClick={() => selectThread(conversation)}>
+                <MessageSquare className="history-item-icon" size={16} aria-hidden="true" />
+                <span>{conversation.title || "Untitled conversation"}</span>
+                <ArrowUpRight className="history-item-arrow" size={15} aria-hidden="true" />
+              </button>
             ))}
             {history.busy && <p role="status">Loading history…</p>}
             {!history.busy && !history.error && !history.items.length && <p>No conversations yet.</p>}
+            {!history.busy && !history.error && history.items.length > 0 && !visibleHistory.length &&
+              <p role="status">{history.more ? "No matches in loaded conversations." : "No matching conversations."}</p>}
             {history.error && <p role="alert">{history.error}</p>}
             {!history.busy && (history.error || (history.more && history.items.length > 0)) &&
               <button className="button secondary" onClick={() => loadHistory(history.next)}>{history.error ? "Try again" : "Load more"}</button>}
