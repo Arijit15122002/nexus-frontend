@@ -1,19 +1,14 @@
-import { ArrowDown, ArrowUp, Code2, Lightbulb, ListTodo, LogOut, MessageSquare, PanelLeft, Plus, Square, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, LogOut, MessageSquare, PanelLeft, Plus, Square, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import Brand from "../components/Brand";
 import ThemeToggleButton from "../components/ThemeToggleButton";
 import { logout, setUser } from "../redux/slices/authSlice";
 import { request, readChatEvents } from "../utils/api";
+import { starterPrompts } from "../utils/starterPrompts";
 
 const MessageList = lazy(() => import("../components2/Chat/MessageList"));
-const suggestions = [
-  { icon: Lightbulb, title: "Explain a concept", prompt: "Explain the difference between concurrency and parallelism with a practical example." },
-  { icon: Code2, title: "Review some code", prompt: "Review this code for correctness and readability:\n\n" },
-  { icon: ListTodo, title: "Plan a project", prompt: "Help me break this project into milestones and identify the first step:\n\n" },
-];
-
 const initialPage = { items: [], next: 0, more: true, busy: false, error: "" };
 
 function mergeById(first, second) {
@@ -26,11 +21,12 @@ export default function Chat() {
   const { token, username, email } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState(initialPage);
   const [thread, setThread] = useState({ ...initialPage, more: false, id: null });
   const [title, setTitle] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => location.state?.prompt || "");
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
   const [following, setFollowing] = useState(true);
@@ -44,6 +40,10 @@ export default function Chat() {
   const historyHeading = useRef(null);
   const sendLock = Boolean(status);
   const lastMessage = thread.items.at(-1);
+
+  useEffect(() => {
+    if (location.state?.prompt) navigate("/chat", { replace: true });
+  }, [location.state, navigate]);
 
   function endSession(message) {
     dispatch(logout());
@@ -323,12 +323,18 @@ export default function Chat() {
         }}>
           {thread.items.length === 0 && !thread.busy && !thread.error && (
             <div className="chat-welcome">
-              <div className="agent-mark"><Brand /></div>
-              <h1>What can I help you solve?</h1>
-              <p>Ask a question, work through code, or plan what to do next.</p>
+              <div className="chat-welcome-copy">
+                <div className="agent-mark"><Brand /></div>
+                <h1>What are we<br /><em>working on?</em></h1>
+                <p>Give me the rough version. We can work it out from there.</p>
+              </div>
               <div className="suggestions">
-                {suggestions.map(({ icon: Icon, title: label, prompt }) => (
-                  <button key={label} className="button secondary" onClick={() => choosePrompt(prompt)}><Icon size={16} /> {label}</button>
+                {starterPrompts.map(({ id, icon: Icon, title: label, description, prompt }) => (
+                  <button key={id} className="starter-card" onClick={() => choosePrompt(prompt)}>
+                    <span className="starter-icon"><Icon size={18} /></span>
+                    <span className="starter-copy"><strong>{label}</strong><small>{description}</small></span>
+                    <ArrowUpRight size={17} className="starter-arrow" aria-hidden="true" />
+                  </button>
                 ))}
               </div>
             </div>

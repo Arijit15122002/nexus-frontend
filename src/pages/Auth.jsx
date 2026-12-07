@@ -1,14 +1,13 @@
 import { Eye, EyeOff } from "lucide-react";
 import { useRef, useState } from "react";
 import { useDispatch } from "react-redux";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { loginSuccess } from "../redux/slices/authSlice";
 import { request } from "../utils/api";
 import Brand from "../components/Brand";
 
 export default function Auth({ register = false }) {
   const dispatch = useDispatch();
-  const navigate = useNavigate();
   const location = useLocation();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -35,7 +34,6 @@ export default function Auth({ register = false }) {
       const { token } = await request(register ? "/auth/register" : "/auth/login", { body });
       if (typeof token !== "string" || !token) throw new Error("ORKA returned an invalid session.");
       dispatch(loginSuccess(token));
-      navigate("/chat", { replace: true });
     } catch (failure) {
       setError(failure.status === 422
         ? register ? "Couldn’t create the account. Check your details or sign in if you already have one."
@@ -51,6 +49,7 @@ export default function Auth({ register = false }) {
     <section className="auth-card">
       <Brand />
       <h1>{title}</h1>
+      {location.state?.prompt && <p className="auth-draft-note">Your draft will be ready in chat after you {register ? "create your account" : "sign in"}.</p>}
       <form onSubmit={submit} aria-busy={busy}>
         {register && <label>Username<input name="username" autoComplete="username" required /></label>}
         <label>Email<input name="email" type="email" autoComplete="email" required /></label>
@@ -68,7 +67,9 @@ export default function Auth({ register = false }) {
         </button>
       </form>
       <p>{register ? "Already have an account? " : "New to ORKA? "}
-        <Link to={register ? "/login" : "/register"}>{register ? "Sign in" : "Create an account"}</Link>
+        <Link to={register ? "/login" : "/register"} state={location.state?.prompt ? { prompt: location.state.prompt } : null}>
+          {register ? "Sign in" : "Create an account"}
+        </Link>
       </p>
     </section>
   );
