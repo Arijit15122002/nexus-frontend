@@ -1,53 +1,31 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import "./App.css";
 import { lazy, Suspense, useEffect } from "react";
-import MainLayout from "./Layouts/MainLayout.jsx";
 import { useDispatch, useSelector } from "react-redux";
-import { initializeTheme } from "./redux/slices/themeSlice.js";
-import DeviceDetector from "./utils/DeviceDetector.jsx";
-import Home2 from "./pages/Home2.jsx";
+import { initializeTheme } from "./redux/slices/themeSlice";
+import MainLayout from "./Layouts/MainLayout";
+import Home2 from "./pages/Home2";
 
-const Login = lazy(() => import("./pages/Login.jsx"));
-const Register = lazy(() => import("./pages/Register.jsx"));
-const Chat = lazy(() => import("./pages/Chat.jsx"));
+const Auth = lazy(() => import("./pages/Auth"));
+const Chat = lazy(() => import("./pages/Chat"));
 
-function App() {
+export default function App() {
   const dispatch = useDispatch();
-
-  useEffect(() => {
-    dispatch(initializeTheme());
-  }, []);
-
-  const isAuthenticated = useSelector(
-    (state) => state.auth.isAuthenticated
-  );
+  const token = useSelector((state) => state.auth.token);
+  useEffect(() => { dispatch(initializeTheme()); }, [dispatch]);
 
   return (
-    <>
-      <DeviceDetector />
-      <BrowserRouter>
-        <Suspense fallback={<h1>Loading...</h1>}>
-        
-          <Routes>
-            <Route element={<MainLayout />}>
-              <Route
-              path="/"
-              element={
-                isAuthenticated
-                  ? <Navigate to="/chat" replace />
-                  : <Home2 />
-              }
-            />
-              <Route path="/" element={<Home2 />} />
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
-              <Route path="/chat" element={<Chat />} />
-            </Route>
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </>
+    <BrowserRouter>
+      <Suspense fallback={<div className="route-status" role="status">Loading ORKA…</div>}>
+        <Routes>
+          <Route element={<MainLayout />}>
+            <Route index element={token ? <Navigate to="/chat" replace /> : <Home2 />} />
+            <Route path="login" element={token ? <Navigate to="/chat" replace /> : <Auth key="login" />} />
+            <Route path="register" element={token ? <Navigate to="/chat" replace /> : <Auth key="register" register />} />
+          </Route>
+          <Route path="chat" element={token ? <Chat key={token} /> : <Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+    </BrowserRouter>
   );
 }
-
-export default App;

@@ -1,256 +1,375 @@
+import { ArrowDown, ArrowUp, Code2, Lightbulb, ListTodo, LogOut, MessageSquare, PanelLeft, Plus, Square, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import SplitText from "../components2/Chat/SplitText/SplitText";
-import { useState, useRef, useEffect } from "react";
-import { TypeAnimation } from "react-type-animation";
-import { Plus, SendHorizonal } from "lucide-react";
-import { FetchUserConversations } from "../utils/FetchUserData";
-import MessageList from "../components2/Chat/MessageList";
-import {
-  addMessage,
-  updateMessage,
-  setLoading,
-} from "../redux/slices/messageSlice";
+import { useNavigate } from "react-router-dom";
+import Brand from "../components/Brand";
+import ThemeToggleButton from "../components/ThemeToggleButton";
+import { logout, setUser } from "../redux/slices/authSlice";
+import { request, readChatEvents } from "../utils/api";
+
+const MessageList = lazy(() => import("../components2/Chat/MessageList"));
+const suggestions = [
+  { icon: Lightbulb, title: "Explain a concept", prompt: "Explain the difference between concurrency and parallelism with a practical example." },
+  { icon: Code2, title: "Review some code", prompt: "Review this code for correctness and readability:\n\n" },
+  { icon: ListTodo, title: "Plan a project", prompt: "Help me break this project into milestones and identify the first step:\n\n" },
+];
+
+const initialPage = { items: [], next: 0, more: true, busy: false, error: "" };
+
+function mergeById(first, second) {
+  const combined = new Map(first.map((item) => [item.id, item]));
+  for (const item of second) combined.set(item.id, item);
+  return [...combined.values()];
+}
 
 export default function Chat() {
-  const username = useSelector((state) => state.auth.username);
-  const token = useSelector((state) => state.auth.token);
-  const theme = useSelector((state) => state.theme.theme);
-  const conversationId = useSelector((state) => state.message.conversationId);
-  const isLoading = useSelector((state) => state.message.loading);
-  const messages = useSelector((state) => state.message.messages);
+  const { token, username, email } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
-  console.log(messages);
-  console.log(token)
+  const navigate = useNavigate();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [history, setHistory] = useState(initialPage);
+  const [thread, setThread] = useState({ ...initialPage, more: false, id: null });
+  const [title, setTitle] = useState("");
+  const [draft, setDraft] = useState("");
+  const [notice, setNotice] = useState("");
+  const [status, setStatus] = useState("");
+  const [following, setFollowing] = useState(true);
+  const activeTurn = useRef(null);
+  const historyRequest = useRef(null);
+  const threadRequest = useRef(null);
+  const composer = useRef(null);
+  const transcript = useRef(null);
+  const transcriptContent = useRef(null);
+  const historyTrigger = useRef(null);
+  const historyHeading = useRef(null);
+  const sendLock = Boolean(status);
+  const lastMessage = thread.items.at(-1);
+
+  function endSession(message) {
+    dispatch(logout());
+    navigate("/login", { replace: true, state: { message } });
+  }
+
+  function handleError(error, fallback) {
+    if (error.status === 401) endSession(error.message);
+    return error.status ? error.message : fallback;
+  }
 
   useEffect(() => {
-    if (!token) return;
-
-    FetchUserConversations(token, dispatch);
-  }, [token, dispatch]);
-
-  const [attachFileOpen, setAttachFileOpen] = useState(false);
-  const [message, setMessage] = useState("");
-  const textareaRef = useRef(null);
-
-  const MAX_HEIGHT = 200; // px, tweak as needed
-  const MIN_HEIGHT = 28; // px, matches your old input's rough height
-
-  const handleSendPrompt = async (message) => {
-    const assistantId = crypto.randomUUID();
-    let accumulatedContent = "";
-    let messageStarted = false;
-
-    dispatch(setLoading(true));
-
-    try {
-      const response = await fetch(
-        "https://nexus-backend-7v2b.onrender.com/api/gemini/chat",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ message, conversationId }),
-        },
-      );
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder("utf-8");
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const lines = buffer.split("\n");
-        buffer = lines.pop(); // last entry may be a partial line, save for next chunk
-
-        for (const line of lines) {
-          if (!line.startsWith("data:")) continue;
-
-          const jsonStr = line.slice(5).trim();
-          if (!jsonStr) continue;
-
-          let payload;
-          try {
-            payload = JSON.parse(jsonStr);
-          } catch (e) {
-            console.error("Bad chunk:", jsonStr);
-            continue;
-          }
-
-          if (payload.type === "TEXT") {
-            accumulatedContent += payload.content;
-
-            if (!messageStarted) {
-              messageStarted = true;
-              dispatch(
-                addMessage({
-                  id: assistantId,
-                  role: "ASSISTANT",
-                  content: accumulatedContent,
-                  createdAt: new Date().toISOString(),
-                }),
-              );
-            } else {
-              dispatch(
-                updateMessage({
-                  id: assistantId,
-                  updates: { content: accumulatedContent },
-                }),
-              );
-            }
-          }
-
-          if (payload.type === "COMPLETE" && payload.completed) {
-            // stream finished — nothing else required here
-          }
+    const profile = new AbortController();
+    request("/user/get-username", { token, signal: profile.signal })
+      .then((user) => { if (!profile.signal.aborted) dispatch(setUser(user)); })
+      .catch((error) => {
+        if (!profile.signal.aborted && error.status === 401) {
+          dispatch(logout());
+          navigate("/login", { replace: true, state: { message: error.message } });
         }
+      });
+    const requests = [activeTurn, threadRequest, historyRequest];
+    return () => {
+      profile.abort();
+      for (const ref of requests) {
+        ref.current?.abort();
+        ref.current = null;
       }
-    } catch (error) {
-      console.log(error);
-    } finally {
-      dispatch(setLoading(false));
-    }
-  };
-
-  const resetTextareaHeight = () => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = `${MIN_HEIGHT}px`;
-    }
-  };
-
-  const autoResize = () => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto"; // shrink first so it can shrink back down too
-    const newHeight = Math.min(el.scrollHeight, MAX_HEIGHT);
-    el.style.height = `${newHeight}px`;
-    el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
-  };
+    };
+  }, [dispatch, navigate, token]);
 
   useEffect(() => {
-    autoResize();
-  }, [message]);
+    if (!composer.current) return;
+    composer.current.style.height = "auto";
+    composer.current.style.height = `${Math.min(composer.current.scrollHeight, 160)}px`;
+  }, [draft]);
 
-  const sendMessage = () => {
-    if (message.trim() === "") return;
+  useEffect(() => {
+    if (following && transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [lastMessage, status, following]);
 
-    const userMessage = {
-      id: crypto.randomUUID(),
-      role: "USER",
-      content: message,
-      createdAt: new Date().toISOString(),
-    };
+  useEffect(() => {
+    const scroll = transcript.current;
+    if (!following || !scroll || !transcriptContent.current) return;
+    const observer = new ResizeObserver(() => { scroll.scrollTop = scroll.scrollHeight; });
+    observer.observe(transcriptContent.current);
+    return () => observer.disconnect();
+  }, [following]);
 
-    dispatch(addMessage(userMessage));
+  useEffect(() => {
+    if (historyOpen) historyHeading.current?.focus();
+  }, [historyOpen]);
 
-    handleSendPrompt(message);
+  function closeHistory() {
+    setHistoryOpen(false);
+    historyTrigger.current?.focus();
+  }
 
-    setMessage("");
-    resetTextareaHeight();
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault(); // stop the newline from being inserted
-      sendMessage();
+  async function loadHistory(page = 0) {
+    if (historyRequest.current && page > 0) return;
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setHistory((current) => ({ ...current, busy: true, error: "" }));
+    try {
+      const result = await request(`/api/conversations?page=${page}&size=20`, { token, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      setHistory((current) => ({
+        items: page ? mergeById(current.items, result.content) : result.content,
+        next: page + 1, more: !result.last, busy: false, error: "",
+      }));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const message = handleError(error, "Couldn’t load conversation history.");
+      setHistory((current) => ({ ...current, busy: false, error: message }));
+    } finally {
+      if (historyRequest.current === controller) historyRequest.current = null;
     }
-    // Shift+Enter falls through and lets the textarea insert a newline naturally
-  };
+  }
+
+  function openHistory(event) {
+    historyTrigger.current = event.currentTarget;
+    setHistoryOpen(true);
+    if (!historyRequest.current && history.next === 0) void loadHistory();
+  }
+
+  async function loadThread(id, page = 0) {
+    threadRequest.current?.abort();
+    const controller = new AbortController();
+    threadRequest.current = controller;
+    const scroll = transcript.current;
+    const anchor = page && scroll ? { height: scroll.scrollHeight, top: scroll.scrollTop } : null;
+    if (anchor) setFollowing(false);
+    setThread((current) => ({
+      ...(page ? current : initialPage), id, busy: true, error: "",
+    }));
+    try {
+      const result = await request(`/api/conversations/${id}/messages?page=${page}&size=30`, { token, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      const items = [...result.content].reverse();
+      setThread((current) => ({
+        id, items: page ? mergeById(items, current.items) : items,
+        next: page + 1, more: !result.last, busy: false, error: "",
+      }));
+      if (anchor) requestAnimationFrame(() => {
+        if (!controller.signal.aborted && scroll) scroll.scrollTop = anchor.top + scroll.scrollHeight - anchor.height;
+      });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const message = handleError(error, "Couldn’t load this conversation.");
+      setThread((current) => ({ ...current, busy: false, error: message }));
+    } finally {
+      if (threadRequest.current === controller) threadRequest.current = null;
+    }
+  }
+
+  function selectThread(conversation) {
+    if (activeTurn.current) return;
+    threadRequest.current?.abort();
+    setHistoryOpen(false);
+    setTitle(conversation?.title || "");
+    setNotice("");
+    setDraft("");
+    setFollowing(true);
+    if (conversation) void loadThread(conversation.id);
+    else setThread({ ...initialPage, more: false, id: null });
+    composer.current?.focus();
+  }
+
+  async function send(event) {
+    event.preventDefault();
+    const prompt = draft.trim();
+    if (!prompt || activeTurn.current || threadRequest.current || (thread.error && !thread.items.length)) return;
+    const controller = new AbortController();
+    activeTurn.current = controller;
+    const userMessage = { id: crypto.randomUUID(), role: "USER", content: prompt };
+    let answer = { id: crypto.randomUUID(), role: "ASSISTANT", content: "", sections: [], artifacts: [] };
+    let id = thread.id;
+    let frame = 0;
+    let completed = false;
+    let receivedText = false;
+
+    function publish() {
+      frame = 0;
+      if (activeTurn.current !== controller || !(answer.content || answer.artifacts.length || answer.sections.length || answer.structure)) return;
+      const snapshot = answer;
+      setThread((current) => ({ ...current, items: mergeById(current.items, [snapshot]) }));
+    }
+
+    setDraft("");
+    setNotice("");
+    setFollowing(true);
+    setStatus("Working on your request…");
+    setThread((current) => ({ ...current, items: [...current.items, userMessage] }));
+    try {
+      const response = await request("/api/gemini/chat", {
+        token, body: { message: prompt, conversationId: id }, signal: controller.signal, stream: true,
+      });
+      for await (const chunk of readChatEvents(response)) {
+        if (controller.signal.aborted) break;
+        switch (chunk.type) {
+          case "METADATA":
+            if (chunk.metadata?.conversationId != null && id == null) {
+              id = chunk.metadata.conversationId;
+              setThread((current) => ({ ...current, id }));
+              setTitle(prompt.slice(0, 30));
+            }
+            break;
+          case "TEXT":
+            answer = { ...answer, content: answer.content + (chunk.content || "") };
+            if (!receivedText) {
+              receivedText = true;
+              setStatus("Receiving response…");
+            }
+            break;
+          case "SECTION":
+            answer = { ...answer, sections: [...answer.sections, { title: chunk.metadata?.title, content: chunk.content }] };
+            break;
+          case "ARTIFACT":
+            if (chunk.artifact) answer = { ...answer, artifacts: [...answer.artifacts, chunk.artifact] };
+            break;
+          case "PROJECT_STRUCTURE":
+            answer = { ...answer, structure: chunk.projectStructure };
+            break;
+          case "ERROR":
+            setNotice(chunk.content || "ORKA couldn’t finish this response.");
+            completed = true;
+            break;
+          case "COMPLETE":
+            completed = chunk.completed === true;
+            if (completed && !answer.content.trim() && !answer.artifacts.length && !answer.sections.length && !answer.structure) {
+              setNotice("ORKA returned an empty response. Try rephrasing your request.");
+            }
+            break;
+        }
+        if (completed) break;
+        if (!frame) frame = requestAnimationFrame(publish);
+      }
+      if (!completed && !controller.signal.aborted) setNotice("The response ended early. You can continue the conversation below.");
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = error instanceof TypeError ? "The connection was interrupted. Please try again." : error.message;
+        setNotice(handleError(error, message || "ORKA couldn’t finish the response."));
+      }
+    } finally {
+      if (frame) cancelAnimationFrame(frame);
+      if (activeTurn.current === controller) {
+        publish();
+        activeTurn.current = null;
+        setStatus("");
+        if (controller.signal.aborted) setNotice("Response stopped.");
+        if (id != null && thread.id == null) void loadHistory();
+      }
+    }
+  }
+
+  function choosePrompt(prompt) {
+    setDraft(prompt);
+    composer.current?.focus();
+  }
 
   return (
-    <div className=" w-full h-full flex flex-col items-center justify-start relative">
-      {/* prompt input */}
-      <div className="absolute w-full h-auto bottom-6 flex flex-row items-center justify-center z-20">
-        <div className="w-[90%] max-w-[700px] px-3 py-2 rounded-3xl dark:bg-[#343434] bg-[#efefef] border border-[0.5px] border-[#cdcdcd] dark:border-[#454545] flex flex-col gap-3 items-center justify-center transition-all duration-300">
-          <div className="w-full flex items-center justify-center">
-            <textarea
-              ref={textareaRef}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Ask ORKA anything..."
-              rows={1}
-              style={{
-                height: `${MIN_HEIGHT}px`,
-                maxHeight: `${MAX_HEIGHT}px`,
-              }}
-              className="w-full px-3 py-2 bg-transparent text-sm dark:text-white outline-none exo resize-none leading-relaxed custom-scrollbar "
-            />
-          </div>
+    <main className="workspace" onKeyDown={(event) => {
+      if (event.key === "Escape" && historyOpen) closeHistory();
+    }}>
+      <header className="workspace-header">
+        <div className="workspace-heading">
+          <button className="icon-button mobile-history" aria-label="Conversation history"
+            aria-expanded={historyOpen} aria-controls={historyOpen ? "conversation-history" : undefined}
+            onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><PanelLeft size={19} /></button>
+          <span className="orka-brand"><Brand /> ORKA</span>
+          {title && <span className="thread-title">{title}</span>}
+        </div>
+        <div className="workspace-account">
+          {username && <span title={email || undefined}>{username}</span>}
+          <button className="icon-button primary mobile-new-chat" aria-label="New chat" title="New chat"
+            disabled={sendLock} onClick={() => selectThread(null)}><Plus size={21} /></button>
+          <ThemeToggleButton />
+          <button className="icon-button" aria-label="Sign out" title="Sign out" onClick={() => endSession()}><LogOut size={18} /></button>
+        </div>
+      </header>
 
-          <div className="px-1 sm:px-2 md:px-3 lg:px-4 w-full flex flex-row items-center justify-between">
-            <div
-              className="p-2 rounded-xl dark:bg-[#111111] bg-[#dddddd]"
-              onClick={() => setAttachFileOpen(!attachFileOpen)}
-            >
-              <Plus
-                size={18}
-                className={`${theme == "dark" ? "text-[#fefefe]" : "text-[#111111]"}`}
-              />
-            </div>
-            <div className="flex flex-row items-center justify-center gap-4">
-              <div className="exo text-xs tracking-wider text-[#787878]">
-                Orka - v1
+      <aside className="workspace-rail" aria-label="Workspace actions">
+        <button className="icon-button primary" aria-label="New chat" title="New chat"
+          disabled={sendLock} onClick={() => selectThread(null)}><Plus size={21} /></button>
+        <button className="icon-button rail-history" aria-label="Conversation history" title="Conversation history"
+          aria-expanded={historyOpen} aria-controls={historyOpen ? "conversation-history" : undefined}
+          onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><MessageSquare size={19} /></button>
+      </aside>
+
+      {historyOpen && <>
+        <button className="history-backdrop" aria-label="Close conversation history" onClick={closeHistory} tabIndex={-1} />
+        <aside className="history-panel" id="conversation-history" aria-labelledby="history-heading">
+          <div className="history-heading">
+            <h2 id="history-heading" ref={historyHeading} tabIndex={-1}>Conversations</h2>
+            <button className="icon-button" aria-label="Close conversation history" onClick={closeHistory}><X size={18} /></button>
+          </div>
+          <div className="history-items custom-scrollbar">
+            {history.items.map((conversation) => (
+              <button key={conversation.id} className="history-item" title={conversation.title}
+                aria-current={thread.id === conversation.id ? "true" : undefined} disabled={sendLock}
+                onClick={() => selectThread(conversation)}>{conversation.title || "Untitled conversation"}</button>
+            ))}
+            {history.busy && <p role="status">Loading history…</p>}
+            {!history.busy && !history.error && !history.items.length && <p>No conversations yet.</p>}
+            {history.error && <p role="alert">{history.error}</p>}
+            {!history.busy && (history.error || (history.more && history.items.length > 0)) &&
+              <button className="button secondary" onClick={() => loadHistory(history.next)}>{history.error ? "Try again" : "Load more"}</button>}
+          </div>
+        </aside>
+      </>}
+
+      <section className="chat-panel" aria-label="Chat with ORKA">
+        <div className="transcript custom-scrollbar" ref={transcript} onScroll={(event) => {
+          const element = event.currentTarget;
+          setFollowing(element.scrollHeight - element.scrollTop - element.clientHeight < 64);
+        }}>
+          {thread.items.length === 0 && !thread.busy && !thread.error && (
+            <div className="chat-welcome">
+              <Brand />
+              <h1>What can I help you solve?</h1>
+              <div className="suggestions">
+                {suggestions.map(({ icon: Icon, title: label, prompt }) => (
+                  <button key={label} className="button secondary" onClick={() => choosePrompt(prompt)}><Icon size={16} /> {label}</button>
+                ))}
               </div>
-              <div
-                className="p-3 rounded-2xl bg-orange-400 text-white cursor-pointer hover:scale-105 transition-all duration-300"
-                onClick={sendMessage}
-              >
-                <SendHorizonal size={15} />
-              </div>
             </div>
+          )}
+          <div className="chat-width" ref={transcriptContent}>
+            {thread.busy && <p className="chat-status" role="status">Loading messages…</p>}
+            {thread.error && <p className="notice" role="alert">{thread.error}</p>}
+            {thread.id != null && !thread.busy && (thread.error || (thread.more && thread.items.length > 0)) && (
+              <button className="button secondary older-button" disabled={sendLock} onClick={() => loadThread(thread.id, thread.next)}>
+                {thread.error ? "Try again" : "Load earlier messages"}
+              </button>
+            )}
+            {thread.items.length > 0 && <Suspense fallback={<div role="status">Loading messages…</div>}>
+              <MessageList messages={thread.items} />
+            </Suspense>}
+            {status && <p className="chat-status" role="status">{status}</p>}
           </div>
         </div>
-      </div>
-      <div className="absolute w-full bottom-0 h-12 z-0 flex justify-center ">
-        <div className="w-full md:w-[90%] h-full backdrop-blur-sm"></div>
-      </div>
-
-      <div className="h-full w-full flex flex-col items-center justify-center">
-        {messages.length == 0 ? (
-          isLoading ? (
-            <div></div>
-          ) : (
-            <>
-              <div className="flex flex-col gap-2 items-center justify-center">
-                <SplitText
-                  text={`Hello ${username}!`}
-                  className="-mt-18 text-6xl font-semibold text-center text-[] exo text-[#232323] dark:text-[#efefef]"
-                  delay={50}
-                  duration={1.25}
-                  ease="power3.out"
-                  splitType="chars"
-                  from={{ opacity: 0, y: 80 }}
-                  to={{ opacity: 1, y: 0 }}
-                  threshold={0.1}
-                  rootMargin="-100px"
-                  textAlign="center"
-                  showCallback
-                />
-
-                <TypeAnimation
-                  sequence={["Welcome to ORKA!  What can I do for you?"]}
-                  speed={50}
-                  cursor={true}
-                  className="text-semibold exo text-[#343434] dark:text-[#7a7a7a]"
-                />
-              </div>
-            </>
-          )
-        ) : (
-          <div className="w-full h-full flex flex-row items-center justify-center">
-            <div className="w-full h-full px-3">
-                {/* the chats will be shown here */}
-                <MessageList messages={messages} />
-              </div>
-          </div>
-        )}
-      </div>
-    </div>
+        <div className="composer-area">
+          {!following && <button className="button secondary jump-button" onClick={() => setFollowing(true)}><ArrowDown size={16} /> Latest</button>}
+          {notice && <p className="notice chat-width" role="status">{notice}</p>}
+          <form className="composer chat-width" onSubmit={send}>
+            <textarea ref={composer} className="custom-scrollbar" aria-label="Message ORKA"
+              placeholder="Ask ORKA anything…" rows={1} value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.form.requestSubmit();
+                }
+              }} />
+            <div className="composer-actions">
+              <span>Enter to send · Shift + Enter for a new line</span>
+              {sendLock
+                ? <button type="button" className="icon-button primary" aria-label="Stop response" title="Stop response"
+                    onClick={() => activeTurn.current?.abort()}><Square size={16} /></button>
+                : <button className="icon-button primary" aria-label="Send message" title="Send message"
+                    disabled={!draft.trim() || thread.busy || Boolean(thread.error && !thread.items.length)}><ArrowUp size={21} /></button>}
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
   );
 }

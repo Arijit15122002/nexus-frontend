@@ -21,7 +21,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { logout } from "../../redux/slices/authSlice";
 import { FetchConversationMessages } from "../../utils/FetchUserData";
 import { clearMessages } from "../../redux/slices/messageSlice";
-import { clearConversations } from "../../redux/slices/conversationSlice";
 
 export default function Navigation({ setMenuOpen }) {
   // const [loggedIn, setLoggedIn] = useState(false);

@@ -5,7 +5,6 @@ import ThemeToggleButton from "../../components/ThemeToggleButton";
 import { useState } from "react";
 import { FetchConversationMessages } from "../../utils/FetchUserData";
 import { clearMessages } from "../../redux/slices/messageSlice";
-import { clearConversations } from "../../redux/slices/conversationSlice";
 
 export default function SideNavigation() {
   const token = useSelector((state) => state.auth.token);

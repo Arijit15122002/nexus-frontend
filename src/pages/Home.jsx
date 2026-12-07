@@ -1,4 +1,3 @@
-import React from "react";
 
 import AiHead from "../assets/ai-head.png";
 import MobileAIHead from "../assets/mobile_robot.png";

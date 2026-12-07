@@ -1,16 +1,24 @@
-# React + Vite
+# ORKA frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+ORKA is a React and Vite workspace for asking questions, reviewing code, and planning projects. The frontend uses the sibling Spring Boot backend for accounts, conversations, and streamed replies.
 
-Currently, two official plugins are available:
+## Local development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use Node.js 22.13 or newer. Start the ORKA backend, then create `.env.local` using the value in [.env.example](.env.example). Adjust the port if your backend listens elsewhere.
 
-## React Compiler
+```sh
+npm ci
+npm run dev
+npm run lint
+npm run build
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Deployment
 
-## Expanding the ESLint configuration
+Set `VITE_API_BASE_URL` to the backend’s public HTTPS origin in the frontend hosting environment before building. The URL is embedded by Vite and is public. Redeploy after changing it. An empty value uses same-origin requests and requires a reverse proxy for `/auth`, `/user`, and `/api`.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Publish `dist` with an SPA fallback to `index.html`. Vercel uses the included rewrite. When the backend runs on a separate origin, allow the frontend origin and the `Authorization` and `Content-Type` headers through backend CORS. Keep buffering disabled on the chat route so `text/event-stream` reaches the browser as it arrives.
+
+Confirm `GET /auth/health-check` returns `OK` from the backend. Then sign in on the deployed frontend, send a prompt and a follow-up, and reopen the conversation from history.
+
+The frontend keeps the bearer session in browser storage to match the backend’s current authentication contract. Conversation history restores the text stored by the backend. Structured metadata sent only with a live response, such as a project tree, may be unavailable after reopening a conversation.

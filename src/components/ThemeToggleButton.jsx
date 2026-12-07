@@ -13,6 +13,9 @@ export default function ThemeToggleButton() {
 
   return (
     <button
+      type="button"
+      aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+      title={isDark ? "Switch to light mode" : "Switch to dark mode"}
       onClick={() => dispatch(toggleTheme())}
       className={`
         h-10
