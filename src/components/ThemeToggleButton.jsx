@@ -17,36 +17,9 @@ export default function ThemeToggleButton() {
       aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
       title={isDark ? "Switch to light mode" : "Switch to dark mode"}
       onClick={() => dispatch(toggleTheme())}
-      className={`
-        h-10
-        w-10
-        rounded-xl
-        flex
-        items-center
-        justify-center
-        transition-all
-        duration-300
-        cursor-pointer
-        ${
-          isDark
-            ? "bg-[#eeeeee] text-[#232323]"
-            : "bg-[#232323] text-[#eeeeee]"
-        }
-      `}
+      className="icon-button theme-toggle"
     >
-      <div
-        className="
-          transition-all
-          duration-500
-          hover:rotate-360
-        "
-      >
-        {isDark ? (
-          <Sun className="h-4 w-4" />
-        ) : (
-          <Moon className="h-4 w-4" />
-        )}
-      </div>
+      {isDark ? <Sun size={17} /> : <Moon size={17} />}
     </button>
   );
 }

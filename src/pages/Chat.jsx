@@ -272,7 +272,7 @@ export default function Chat() {
       <header className="workspace-header">
         <div className="workspace-heading">
           <button className="icon-button mobile-history" aria-label="Conversation history"
-            aria-expanded={historyOpen} aria-controls={historyOpen ? "conversation-history" : undefined}
+            aria-expanded={historyOpen} aria-controls="conversation-history"
             onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><PanelLeft size={19} /></button>
           <span className="orka-brand"><Brand /> ORKA</span>
           {title && <span className="thread-title">{title}</span>}
@@ -290,12 +290,12 @@ export default function Chat() {
         <button className="icon-button primary" aria-label="New chat" title="New chat"
           disabled={sendLock} onClick={() => selectThread(null)}><Plus size={21} /></button>
         <button className="icon-button rail-history" aria-label="Conversation history" title="Conversation history"
-          aria-expanded={historyOpen} aria-controls={historyOpen ? "conversation-history" : undefined}
+          aria-expanded={historyOpen} aria-controls="conversation-history"
           onClick={(event) => historyOpen ? closeHistory() : openHistory(event)}><MessageSquare size={19} /></button>
       </aside>
 
-      {historyOpen && <>
-        <button className="history-backdrop" aria-label="Close conversation history" onClick={closeHistory} tabIndex={-1} />
+      <div className="history-layer" data-open={historyOpen} inert={!historyOpen}>
+        <div className="history-backdrop" aria-hidden="true" onClick={closeHistory} />
         <aside className="history-panel" id="conversation-history" aria-labelledby="history-heading">
           <div className="history-heading">
             <h2 id="history-heading" ref={historyHeading} tabIndex={-1}>Conversations</h2>
@@ -314,7 +314,7 @@ export default function Chat() {
               <button className="button secondary" onClick={() => loadHistory(history.next)}>{history.error ? "Try again" : "Load more"}</button>}
           </div>
         </aside>
-      </>}
+      </div>
 
       <section className="chat-panel" aria-label="Chat with ORKA">
         <div className="transcript custom-scrollbar" ref={transcript} onScroll={(event) => {
@@ -323,8 +323,9 @@ export default function Chat() {
         }}>
           {thread.items.length === 0 && !thread.busy && !thread.error && (
             <div className="chat-welcome">
-              <Brand />
+              <div className="agent-mark"><Brand /></div>
               <h1>What can I help you solve?</h1>
+              <p>Ask a question, work through code, or plan what to do next.</p>
               <div className="suggestions">
                 {suggestions.map(({ icon: Icon, title: label, prompt }) => (
                   <button key={label} className="button secondary" onClick={() => choosePrompt(prompt)}><Icon size={16} /> {label}</button>
@@ -343,7 +344,7 @@ export default function Chat() {
             {thread.items.length > 0 && <Suspense fallback={<div role="status">Loading messages…</div>}>
               <MessageList messages={thread.items} />
             </Suspense>}
-            {status && <p className="chat-status" role="status">{status}</p>}
+            {status && <p className="chat-status agent-status" role="status"><span aria-hidden="true" />{status}</p>}
           </div>
         </div>
         <div className="composer-area">
